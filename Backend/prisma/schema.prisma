@@ -1,0 +1,293 @@
+ datasource db {
+   provider  = "postgresql"
+   url       = env("DATABASE_URL")
+   directUrl = env("DIRECT_URL")
+ }
+
+ generator client {
+   provider = "prisma-client-js"
+ }
+
+ enum Modality {
+   PALMPRINT
+   PALMVEIN
+ }
+
+ enum UserStatus {
+   ACTIVE
+   LOCKED
+   INACTIVE
+ }
+
+ enum Role {
+   USER
+   ADMIN
+ }
+
+ enum TxType {
+   PAYMENT
+   TOPUP
+   REFUND
+ }
+
+ enum TxStatus {
+   PENDING
+   SUCCESS
+   FAILED
+   CANCELLED
+ }
+
+ enum SessionStatus {
+   CREATED
+   VERIFIED
+   PIN_REQUIRED
+   COMPLETED
+   EXPIRED
+   CANCELLED
+ }
+
+ enum AttemptResult {
+   MATCH
+   NO_MATCH
+   SPOOF
+   LOW_QUALITY
+   MISSING_NIR
+ }
+
+ enum ActorType {
+   USER
+   ADMIN
+   DEVICE
+   SYSTEM
+ }
+
+ enum TemplateRole {
+   PAYMENT
+   DURESS
+ }
+ enum Hand {
+   LEFT
+   RIGHT
+ }
+
+ model User {
+   id                  String     @id @default(uuid())
+   email               String     @unique
+   phone               String     @unique
+   passwordHash        String
+   pinHash             String?
+   fullName            String
+   role                Role       @default(USER)
+   status              UserStatus @default(ACTIVE)
+
+   isEnrollComplete    Boolean    @default(false)
+   biometricConsentAt  DateTime?
+
+   tokenVersion        Int        @default(0)
+   failedLoginAttempts Int        @default(0)
+   lockedUntil         DateTime?
+   pinFailedAttempts   Int        @default(0)
+   pinLockedUntil      DateTime?
+   lastLoginAt         DateTime?
+
+   perTxLimit          BigInt     @default(100000)
+   dailyLimit          BigInt     @default(500000)
+
+   createdAt           DateTime   @default(now())
+   updatedAt           DateTime   @updatedAt
+   deletedAt           DateTime?  // soft delete،
+
+   wallet               Wallet?
+   biometricTemplates   BiometricTemplate[]
+   verificationAttempts VerificationAttempt[]
+   paymentSessions      PaymentSession[]
+ }
+
+ model Wallet {
+   id        String   @id @default(uuid())
+   userId    String   @unique
+   balance   BigInt   @default(0)
+   currency  String   @default("EGP")
+   isFrozen  Boolean  @default(false)
+   version   Int      @default(0)
+   createdAt DateTime @default(now())
+   updatedAt DateTime @updatedAt
+
+   user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+   transactions  Transaction[]
+   ledgerEntries WalletLedger[]
+ }
+
+ model BiometricTemplate {
+   id           String    @id @default(uuid())
+   userId       String
+   modality     Modality
+   sampleIndex  Int       @default(1)
+   role         TemplateRole @default(PAYMENT)
+   hand         Hand
+   embeddingEnc Bytes
+   iv           Bytes
+   keyVersion   Int       @default(1)
+   modelVersion String
+   qualityScore Float?
+   isActive     Boolean   @default(true)
+   revokedAt    DateTime?
+   createdAt    DateTime  @default(now())
+
+   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+
+   @@index([userId, modality, isActive])
+ }
+
+ model Device {
+   id               String    @id @default(uuid())
+   name             String
+   location         String
+   apiKeyPrefix     String    @unique
+   apiKeyHash       String    @unique
+   signingSecretEnc Bytes
+   signingIv        Bytes
+   isActive         Boolean   @default(true)
+   revokedAt        DateTime?
+   keyRotatedAt     DateTime?
+   lastSeenAt       DateTime?
+   lastSeenIp       String?
+   createdAt        DateTime  @default(now())
+
+   attempts     VerificationAttempt[]
+   transactions Transaction[]
+   sessions     PaymentSession[]
+   nonces       DeviceNonce[]
+ }
+
+ model DeviceNonce {
+   id        String   @id @default(uuid())
+   deviceId  String
+   nonce     String
+   createdAt DateTime @default(now())
+
+   device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+   @@unique([deviceId, nonce])
+   @@index([createdAt])
+ }
+
+ model FusionConfig {
+   id                  String   @id @default(uuid())
+   method              String   @default("SUM_RULE")
+   normalization       String   @default("MINMAX")
+   wPalmprint          Float    @default(0.4)
+   wVein               Float    @default(0.6)
+   thresholdFused      Float    @default(0.85)
+   minLiveness         Float    @default(0.80)
+   minQuality          Float    @default(0.60)
+   maxFailedAttempts   Int      @default(3)
+   lockoutSeconds      Int      @default(300)
+   pinRequiredAbove    BigInt   @default(50000)
+   sessionTtlSeconds   Int      @default(90)
+   isActive            Boolean  @default(false)
+   createdAt           DateTime @default(now())
+
+   attempts VerificationAttempt[]
+ }
+
+
+ model PaymentSession {
+   id          String        @id @default(uuid())
+   deviceId    String
+   userId      String?
+   amount      BigInt
+   status      SessionStatus @default(CREATED)
+   pinAttempts Int           @default(0)
+   expiresAt   DateTime
+   createdAt   DateTime      @default(now())
+
+   device      Device                @relation(fields: [deviceId], references: [id])
+   user        User?                 @relation(fields: [userId], references: [id])
+   attempts    VerificationAttempt[]
+   transaction Transaction?
+
+   @@index([deviceId, status])
+   @@index([expiresAt])
+ }
+
+ model VerificationAttempt {
+   id             String        @id @default(uuid())
+   sessionId      String?
+   userId         String?
+   deviceId       String
+   fusionConfigId String?
+   palmprintScore Float?
+   veinScore      Float?
+   fusedScore     Float?
+   livenessScore  Float?
+   qualityScore   Float?
+   result         AttemptResult
+   ipAddress      String?
+   createdAt      DateTime      @default(now())
+
+   session      PaymentSession? @relation(fields: [sessionId], references: [id])
+   user         User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+   device       Device          @relation(fields: [deviceId], references: [id])
+   fusionConfig FusionConfig?   @relation(fields: [fusionConfigId], references: [id])
+   transaction  Transaction?
+
+   @@index([userId, createdAt])
+   @@index([deviceId, createdAt])
+   @@index([sessionId])
+ }
+
+ model Transaction {
+   id             String   @id @default(uuid())
+   walletId       String
+   deviceId       String?
+   sessionId      String?  @unique
+   attemptId      String?  @unique
+   type           TxType   @default(PAYMENT)
+   amount         BigInt
+   status         TxStatus @default(PENDING)
+   idempotencyKey String   @unique
+   riskFlag       Boolean  @default(false)
+   createdAt      DateTime @default(now())
+
+   wallet        Wallet               @relation(fields: [walletId], references: [id])
+   device        Device?              @relation(fields: [deviceId], references: [id])
+   session       PaymentSession?      @relation(fields: [sessionId], references: [id])
+   attempt       VerificationAttempt? @relation(fields: [attemptId], references: [id])
+   ledgerEntries WalletLedger[]
+
+   @@index([walletId, createdAt])
+ }
+
+ model WalletLedger {
+   id            String   @id @default(uuid())
+   walletId      String
+   transactionId String
+   amountChange  BigInt
+   balanceAfter  BigInt
+   description   String?
+   createdAt     DateTime @default(now())
+
+   wallet      Wallet      @relation(fields: [walletId], references: [id])
+   transaction Transaction @relation(fields: [transactionId], references: [id])
+
+   @@index([walletId, createdAt])
+ }
+
+
+ model AuditLog {
+   id        String    @id @default(uuid())
+   actorType ActorType
+   actorId   String?
+   action    String
+   entity    String?
+   entityId  String?
+   metadata  Json?
+   ipAddress String?
+   createdAt DateTime  @default(now())
+
+   @@index([actorType, actorId, createdAt])
+   @@index([action, createdAt])
+   @@index([entity, entityId])
+ }
