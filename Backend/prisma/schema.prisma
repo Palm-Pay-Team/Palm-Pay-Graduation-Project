@@ -15,6 +15,7 @@
 
  enum UserStatus {
    ACTIVE
+   PENDING
    LOCKED
    INACTIVE
  }
@@ -69,6 +70,18 @@
    LEFT
    RIGHT
  }
+ enum CardBrand {
+   VISA
+   MASTERCARD
+   AMEX
+ }
+
+ enum CardStatus {
+   PENDING
+   ACTIVE
+   REJECTED
+   REMOVED
+ }
 
  model User {
    id                  String     @id @default(uuid())
@@ -77,8 +90,9 @@
    passwordHash        String
    pinHash             String?
    fullName            String
+   dateOfBirth        DateTime?
    role                Role       @default(USER)
-   status              UserStatus @default(ACTIVE)
+   status              UserStatus @default(PENDING)
 
    isEnrollComplete    Boolean    @default(false)
    biometricConsentAt  DateTime?
@@ -97,26 +111,14 @@
    updatedAt           DateTime   @updatedAt
    deletedAt           DateTime?  // soft delete،
 
-   wallet               Wallet?
+
    biometricTemplates   BiometricTemplate[]
    verificationAttempts VerificationAttempt[]
    paymentSessions      PaymentSession[]
+   cards PaymentCard[]
+     activationCodes ActivationCode[]
  }
 
- model Wallet {
-   id        String   @id @default(uuid())
-   userId    String   @unique
-   balance   BigInt   @default(0)
-   currency  String   @default("EGP")
-   isFrozen  Boolean  @default(false)
-   version   Int      @default(0)
-   createdAt DateTime @default(now())
-   updatedAt DateTime @updatedAt
-
-   user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
-   transactions  Transaction[]
-   ledgerEntries WalletLedger[]
- }
 
  model BiometricTemplate {
    id           String    @id @default(uuid())
@@ -159,6 +161,7 @@
    transactions Transaction[]
    sessions     PaymentSession[]
    nonces       DeviceNonce[]
+  activationCodes  ActivationCode[]
  }
 
  model DeviceNonce {
@@ -240,40 +243,30 @@
 
  model Transaction {
    id             String   @id @default(uuid())
-   walletId       String
+
    deviceId       String?
    sessionId      String?  @unique
    attemptId      String?  @unique
+    cardId         String
    type           TxType   @default(PAYMENT)
    amount         BigInt
+   balanceAfter   BigInt?
    status         TxStatus @default(PENDING)
    idempotencyKey String   @unique
    riskFlag       Boolean  @default(false)
    createdAt      DateTime @default(now())
 
-   wallet        Wallet               @relation(fields: [walletId], references: [id])
+
    device        Device?              @relation(fields: [deviceId], references: [id])
    session       PaymentSession?      @relation(fields: [sessionId], references: [id])
    attempt       VerificationAttempt? @relation(fields: [attemptId], references: [id])
-   ledgerEntries WalletLedger[]
+   card PaymentCard @relation(fields: [cardId], references: [id])
 
-   @@index([walletId, createdAt])
+
+  @@index([cardId, createdAt])
  }
 
- model WalletLedger {
-   id            String   @id @default(uuid())
-   walletId      String
-   transactionId String
-   amountChange  BigInt
-   balanceAfter  BigInt
-   description   String?
-   createdAt     DateTime @default(now())
 
-   wallet      Wallet      @relation(fields: [walletId], references: [id])
-   transaction Transaction @relation(fields: [transactionId], references: [id])
-
-   @@index([walletId, createdAt])
- }
 
 
  model AuditLog {
@@ -285,9 +278,48 @@
    entityId  String?
    metadata  Json?
    ipAddress String?
+
    createdAt DateTime  @default(now())
 
    @@index([actorType, actorId, createdAt])
    @@index([action, createdAt])
    @@index([entity, entityId])
+ }
+ model PaymentCard {
+   id           String     @id @default(uuid())
+   userId       String
+   brand        CardBrand
+   last4        String     @db.Char(4)
+   holderName   String
+   expMonth     Int
+   expYear      Int
+   gatewayToken String     @unique
+   fingerprint  String
+   status       CardStatus @default(PENDING)
+   isDefault    Boolean    @default(false)
+   balance      BigInt     @default(0)
+   createdAt    DateTime   @default(now())
+   removedAt    DateTime?
+
+   user   User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+   transactions Transaction[]
+
+   @@index([userId, status])
+ }
+
+ model ActivationCode {
+   id             String    @id @default(uuid())
+   userId         String
+   codeHash       String    @unique
+   expiresAt      DateTime
+   usedAt         DateTime?
+   usedByDeviceId String?
+   revokedAt      DateTime?
+   createdAt      DateTime  @default(now())
+
+   user         User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+   usedByDevice Device? @relation(fields: [usedByDeviceId], references: [id], onDelete: SetNull)
+
+   @@index([userId, createdAt])
+   @@index([expiresAt])
  }
