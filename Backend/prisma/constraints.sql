@@ -15,6 +15,10 @@ ALTER TABLE "Transaction"
     ADD CONSTRAINT "chk_transaction_amount_positive" CHECK ("amount" > 0),
   ADD CONSTRAINT "chk_tx_balance_after_ok" CHECK ("balanceAfter" IS NULL OR "balanceAfter" BETWEEN 0 AND 9000000000000000),
   ADD CONSTRAINT "chk_tx_success_has_balance" CHECK ("status" IN ('PENDING','FAILED','CANCELLED') OR "balanceAfter" IS NOT NULL);
+ALTER TABLE "Transaction"
+    ADD CONSTRAINT "chk_refund_requires_original"
+        CHECK ("type" <> 'REFUND' OR "originalTransactionId" IS NOT NULL);
+
   ALTER TABLE "FusionConfig"
     ADD CONSTRAINT "chk_fusion_weights_valid" CHECK ("wPalmprint" >= 0 AND "wVein" >= 0),
   ADD CONSTRAINT "chk_fusion_thresholds_range" CHECK (
@@ -64,6 +68,9 @@ ALTER TABLE "PaymentCard"
 
 CREATE UNIQUE INDEX "uq_card_single_default"
     ON "PaymentCard" ("userId") WHERE "isDefault" = true AND "removedAt" IS NULL;
+
+CREATE UNIQUE INDEX "uq_one_refund_per_transaction"
+    ON "Transaction" ("originalTransactionId") WHERE "type" = 'REFUND';
 
 CREATE UNIQUE INDEX "uq_card_fingerprint_per_user"
     ON "PaymentCard" ("userId", "fingerprint") WHERE "removedAt" IS NULL;

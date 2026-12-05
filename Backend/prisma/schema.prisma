@@ -248,6 +248,7 @@
    sessionId      String?  @unique
    attemptId      String?  @unique
     cardId         String
+    originalTransactionId String?
    type           TxType   @default(PAYMENT)
    amount         BigInt
    balanceAfter   BigInt?
@@ -262,6 +263,8 @@
    attempt       VerificationAttempt? @relation(fields: [attemptId], references: [id])
    card PaymentCard @relation(fields: [cardId], references: [id])
 
+originalTransaction Transaction? @relation("RefundChain", fields: [originalTransactionId], references: [id])
+refunds             Transaction[] @relation("RefundChain")
 
   @@index([cardId, createdAt])
  }
@@ -293,7 +296,7 @@
    holderName   String
    expMonth     Int
    expYear      Int
-   gatewayToken String     @unique
+   gatewayToken String?    @unique
    fingerprint  String
    status       CardStatus @default(PENDING)
    isDefault    Boolean    @default(false)
