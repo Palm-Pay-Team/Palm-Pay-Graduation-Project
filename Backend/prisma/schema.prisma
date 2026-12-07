@@ -104,8 +104,8 @@
    pinLockedUntil      DateTime?
    lastLoginAt         DateTime?
 
-   perTxLimit          BigInt     @default(100000)
-   dailyLimit          BigInt     @default(500000)
+perTxLimit          BigInt     @default(10000000)
+dailyLimit          BigInt     @default(50000000)
 
    createdAt           DateTime   @default(now())
    updatedAt           DateTime   @updatedAt
@@ -187,7 +187,7 @@
    minQuality          Float    @default(0.60)
    maxFailedAttempts   Int      @default(3)
    lockoutSeconds      Int      @default(300)
-   pinRequiredAbove    BigInt   @default(50000)
+pinRequiredAbove    BigInt   @default(5000000)
    sessionTtlSeconds   Int      @default(90)
    isActive            Boolean  @default(false)
    createdAt           DateTime @default(now())
